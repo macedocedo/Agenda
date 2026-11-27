@@ -46,5 +46,27 @@ label.chip{position:relative;display:block;margin:0;padding:0;font-size:inherit;
 .chk{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:14px;color:var(--tx)}
 .chk input{width:auto;min-height:0;margin-top:3px}
 .res{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.res button{margin:0;min-width:44px;min-height:40px;padding:4px 8px;font-size:18px;background:transparent;border:1px solid var(--bd)}
-.res button.on{background:var(--ac);border-color:var(--ac)}
+.res button{margin:0;min-width:44px;min-height:40px;padding:4px 10px;font-size:14px;background:transparent;border:1px solid var(--bd)}
+.res button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.res button.on[data-v=ok]{background:var(--ok);border-color:var(--ok)}
+.aviso{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;padding:10px 12px;border:1px solid var(--ac);border-left-width:4px;border-radius:8px;background:var(--card);font-weight:600;font-size:14px}
+.aviso[hidden]{display:none}
+.aviso span{min-width:0;overflow-wrap:anywhere}
+.aviso button{margin:0;flex-shrink:0}
+.formas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+@media(max-width:360px){.formas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dia{margin:14px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mu)}
+.dia.hoje{color:var(--ac)}
+.dia:first-child{margin-top:4px}
+.it.aula{align-items:flex-start}
+.hora{min-width:46px;font-weight:700;font-size:16px;color:var(--ac);font-variant-numeric:tabular-nums}
+.it.aula .tx{flex:1}
+.it.aula .tx .tag{margin-left:4px;vertical-align:middle}
+.it.st{flex-direction:column;align-items:stretch}
+.reg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.reg button{margin:0;min-height:46px;padding:6px 8px;font-size:15px}
+.reg button.g{color:var(--tx)}
+.desfaz{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:6px;border-radius:8px;background:var(--bg);border:1px solid var(--ok);font-size:14px}
+.desfaz button{margin:0;flex-shrink:0}
+.resumo{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--bg);font-size:14px}
+.resumo b{margin-right:4px}

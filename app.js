@@ -1,366 +1,655 @@
-(function () {
+(() => {
   'use strict';
-  var S = { alunos: [], aulas: [] }, armed = null, lastSig = '', notified = {}, filtro = '', editing = null, editPag = null, hist = false;
-  var IC = { ok: '✅', chuva: '☔', mudou: '📅', faltou: '❌' }, RL = { ok: 'Realizada', chuva: 'Chuva', mudou: 'Mudou a data', faltou: 'Não foi' }, CANC = { chuva: 1, mudou: 1, faltou: 1 };
-  try {
-    var raw = localStorage.getItem('skate');
-    if (raw) { var p = JSON.parse(raw); if (p && Array.isArray(p.alunos) && Array.isArray(p.aulas)) S = p; }
-  } catch (e) {}
 
-  S.pag = S.pag || {};
-  S.cfg = Object.assign({ antes: 60, faltaConta: true, pm: 'Oi {nome}! Fechamos mais 4 aulas de skate ({datas}). Pode me enviar o pagamento? 🛹' }, S.cfg || {});
+  /* ========== Constantes ========== */
+  const KEY = 'skate';
+  const PACOTE = 4;
+  const ICON = { ok: '✅', faltou: '❌', chuva: '☔', mudou: '📅' };
+  const LABEL = { ok: 'Realizada', faltou: 'Não foi', chuva: 'Chuva', mudou: 'Mudou a data' };
+  const SHORT = { ok: 'Fez a aula', faltou: 'Faltou', chuva: 'Chuva', mudou: 'Remarcou' };
+  const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const MAX_REG = 8; // quantas aulas pendentes de registro aparecem de uma vez
+  const CANC = { chuva: 1, mudou: 1, faltou: 1 };
+  const FORMAS = ['Pix', 'Dinheiro', 'Cartão', 'Outro'];
+  const MSG_COBRANCA = 'Oi {nome}! Fechamos mais 4 aulas de skate ({datas}). Pode me enviar o pagamento? 🛹';
 
-  function $(i) { return document.getElementById(i); }
-  function save() { try { localStorage.setItem('skate', JSON.stringify(S)); } catch (e) { erro('Não foi possível salvar neste navegador.'); } }
-  function erro(m, good) { $('err').className = good ? 'good' : ''; $('err').textContent = m; if (m) setTimeout(function () { if ($('err').textContent === m) $('err').textContent = ''; }, 5000); }
-  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-  function pad(n) { return String(n).padStart(2, '0'); }
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function fd(d) { var p = d.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
-  function today() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
-  function nowT() { var n = new Date(); return pad(n.getHours()) + ':' + pad(n.getMinutes()); }
-  function addDays(d, n) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
-  function aluno(id) { return S.alunos.find(function (a) { return a.id === id; }); }
-  function nome(a) { var al = aluno(a.aluno); return al ? al.nome : '?'; }
-  function msg(a) {
-    var al = aluno(a.aluno) || { nome: '' };
-    var v = { nome: al.nome, hora: a.hora, local: a.local || 'o local combinado', data: fd(a.data) };
-    return a.msg.replace(/\{(nome|hora|local|data)\}/g, function (m, k) { return v[k]; });
+  /* ========== Estado ========== */
+  function carregar() {
+    const base = { alunos: [], aulas: [], pag: {}, cancel: [], cfg: {} };
+    try {
+      const p = JSON.parse(localStorage.getItem(KEY));
+      if (p && Array.isArray(p.alunos) && Array.isArray(p.aulas)) Object.assign(base, p);
+    } catch { /* dados corrompidos: começa vazio */ }
+    base.pag = base.pag || {};
+    base.cancel = base.cancel || [];
+    base.cfg = { antes: 60, faltaConta: true, pm: MSG_COBRANCA, forma: 'Pix', ...base.cfg };
+    return base;
   }
+
+  const S = carregar();
+  const ui = { armed: null, editing: null, editPag: null, payConfirm: null, lastReg: null, scrolledFor: null, filtro: '', hist: false, lastSig: '' };
+  const notified = new Set();
+
+  /* ========== Utilidades ========== */
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = () => ymd(new Date());
+  const nowT = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
+  const addDays = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return ymd(x); };
+  const fd = (d) => d.split('-').reverse().join('/');
+  const fd2 = (d) => fd(d).slice(0, 5);
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const cmpAula = (a, b) => (a.data + a.hora).localeCompare(b.data + b.hora);
+  const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  const waLink = (tel, texto) => `https://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
+  function diaTxt(d) {
+    const base = `${DIAS[new Date(`${d}T12:00:00`).getDay()]} ${fd2(d)}`, t = today();
+    if (d === t) return `Hoje · ${base}`;
+    if (d === addDays(t, 1)) return `Amanhã · ${base}`;
+    if (d === addDays(t, -1)) return `Ontem · ${base}`;
+    return base;
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); }
+    catch { erro('Não foi possível salvar neste navegador.'); }
+  }
+
+  let erroTimer;
+  function erro(m, ok = false) {
+    const el = $('err');
+    el.className = ok ? 'good' : '';
+    el.textContent = m;
+    clearTimeout(erroTimer);
+    if (m) erroTimer = setTimeout(() => { el.textContent = ''; }, 5000);
+  }
+
   function fone(v) {
-    var t = v.replace(/\D/g, '').replace(/^0+/, '');
+    let t = v.replace(/\D/g, '').replace(/^0+/, '');
     if (t.length >= 10 && t.length <= 11) t = '55' + t;
     return t.length >= 12 && t.length <= 15 ? t : null;
   }
-  function expire() {
-    var d = today(), ch = false;
-    S.aulas.forEach(function (a) { if (a.status === 'agendada' && a.data < d) { a.status = 'expirada'; ch = true; } });
-    if (ch) save();
-  }
-  function due() {
-    var d = today(), t = nowT();
-    return S.aulas.filter(function (a) { return a.status === 'agendada' && !a.res && a.data === d && a.lembrete <= t; });
-  }
-  function sig() { return today() + '|' + due().map(function (a) { return a.id; }).join(',') + '|' + pagDue().map(function (c) { return c.key; }).join(','); }
-  function notify(a) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    try { new Notification('Lembrete de aula 🛹', { body: 'Aprove o envio para ' + nome(a) }); } catch (e) {}
+
+  /* ========== Alunos e aulas ========== */
+  const aluno = (id) => S.alunos.find((a) => a.id === id);
+  const aulaById = (id) => S.aulas.find((a) => a.id === id);
+  const nome = (a) => (aluno(a.aluno) || { nome: '?' }).nome;
+  const novas = (a) => a.exp !== (a.seq || 0);
+
+  function msg(a) {
+    const al = aluno(a.aluno) || { nome: '' };
+    return fill(a.msg, { nome: al.nome, hora: a.hora, local: a.local || 'o local combinado', data: fd(a.data) });
   }
 
-  function addAluno() {
-    var n = $('an').value.trim(), t = fone($('at').value);
-    if (!n || !t) { erro('Informe o nome e o WhatsApp com DDD (ex.: 19999998888).'); return; }
-    S.alunos.push({ id: uid(), nome: n, tel: t });
-    $('an').value = ''; $('at').value = ''; erro(''); save(); render();
+  function expire() {
+    const d = today();
+    let ch = false;
+    S.aulas.forEach((a) => { if (a.status === 'agendada' && a.data < d) { a.status = 'expirada'; ch = true; } });
+    if (ch) save();
   }
-  function addAula() {
-    var al = $('ls').value, d = $('ld').value, h = $('lh').value, r = $('lr').value, m = $('lm').value.trim();
-    if (!al) { erro('Cadastre um aluno primeiro.'); return; }
-    if (!d || !h || !r) { erro('Preencha a data, a hora da aula e a hora do lembrete.'); return; }
-    if (d < today()) { erro('Escolha uma data de hoje em diante.'); return; }
-    if (!m) { erro('Escreva a mensagem do lembrete.'); return; }
-    var dias = Array.prototype.slice.call(document.querySelectorAll('.dw:checked')).map(function (c) { return +c.value; });
-    var datas = [];
-    if (!dias.length) datas.push(d);
-    else {
-      var fim = $('lf').value || addDays(d, 84), max = addDays(d, 365);
-      if (fim < d) { erro('A data final precisa ser igual ou depois da data da aula.'); return; }
-      if (fim > max) fim = max;
-      for (var x = d; x <= fim; x = addDays(x, 1)) {
-        if (dias.indexOf(new Date(x + 'T12:00:00').getDay()) > -1) datas.push(x);
-      }
-      if (!datas.length) { erro('Nenhum dos dias escolhidos cai entre as datas.'); return; }
-    }
-    var local = $('ll').value.trim(), n = 0;
-    datas.forEach(function (x, i) {
-      var dup = S.aulas.some(function (a) { return a.aluno === al && a.data === x && a.hora === h && a.status === 'agendada'; });
-      if (dup) return;
-      S.aulas.push({ id: uid() + i, aluno: al, data: x, hora: h, local: local, lembrete: r, msg: m, status: 'agendada' });
-      n++;
-    });
-    save(); render();
-    erro(n ? n + (n === 1 ? ' aula marcada.' : ' aulas marcadas.') : 'Essas aulas já estavam marcadas.', !!n);
+
+  function due() {
+    const d = today(), t = nowT();
+    return S.aulas.filter((a) => a.status === 'agendada' && !a.res && a.data === d && a.lembrete <= t && aluno(a.aluno));
   }
-  function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
-  function fold(line) {
-    var enc = new TextEncoder(), out = '', cur = '', len = 0;
-    Array.from(line).forEach(function (ch) {
-      var n = enc.encode(ch).length;
-      if (len + n > 73) { out += cur + '\r\n '; cur = ''; len = 1; }
-      cur += ch; len += n;
-    });
-    return out + cur;
+
+  // Aulas que já aconteceram (ou já começaram) e ainda não foram registradas
+  function pendReg() {
+    const d = today(), t = nowT();
+    return S.aulas.filter((a) => !a.res && aluno(a.aluno) && (a.data < d || (a.data === d && a.hora <= t))).sort(cmpAula);
   }
-  function icsLocal(d, h, add) {
-    var x = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +h.slice(0, 2), +h.slice(3, 5) + add);
-    return x.getFullYear() + pad(x.getMonth() + 1) + pad(x.getDate()) + 'T' + pad(x.getHours()) + pad(x.getMinutes()) + '00';
-  }
-  function mins(t) { return +t.slice(0, 2) * 60 + +t.slice(3, 5); }
-  function novas(a) { return a.exp !== (a.seq || 0); }
+
   function listaFiltrada() {
-    var d0 = today();
-    return S.aulas.filter(function (a) { return a.status === 'agendada' && !a.res && a.data >= d0 && aluno(a.aluno) && (!filtro || a.aluno === filtro); });
+    const d0 = today();
+    return S.aulas.filter((a) => a.status === 'agendada' && !a.res && a.data >= d0 && aluno(a.aluno) && (!ui.filtro || a.aluno === ui.filtro));
   }
+
   function cancelsFiltrados() {
-    var d0 = today();
-    return (S.cancel || []).filter(function (c) { return c.data >= d0 && (!filtro || c.aluno === filtro); });
+    const d0 = today();
+    return S.cancel.filter((c) => c.data >= d0 && (!ui.filtro || c.aluno === ui.filtro));
   }
-  function exportIcs(onlyNew) {
-    var l = listaFiltrada().filter(function (a) { return !onlyNew || novas(a); }), cs = cancelsFiltrados(), pc = pagCal(onlyNew);
-    if (!l.length && !cs.length && !pc.length) { erro(onlyNew ? 'Nada novo ou alterado para exportar.' : 'Não há aulas futuras para exportar.'); return; }
-    var stamp = new Date().toISOString().replace(/[-:]|\.\d{3}/g, '');
-    var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Agenda Skate//PT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Aulas de Skate'];
-    l.forEach(function (a) {
-      var al = aluno(a.aluno), url = 'https://wa.me/' + al.tel + '?text=' + encodeURIComponent(msg(a));
-      var diff = mins(a.hora) - mins(a.lembrete);
-      L.push('BEGIN:VEVENT', 'UID:' + a.id + '@agenda-skate', 'DTSTAMP:' + stamp, 'SEQUENCE:' + (a.seq || 0), 'STATUS:CONFIRMED',
-        'DTSTART:' + icsLocal(a.data, a.hora, 0), 'DTEND:' + icsLocal(a.data, a.hora, 60),
-        'SUMMARY:' + icsText('Aula de skate - ' + al.nome),
-        'LOCATION:' + icsText(a.local || ''),
-        'DESCRIPTION:' + icsText('Toque no link para enviar o lembrete pelo WhatsApp:\n' + url + '\n\nMensagem: ' + msg(a)),
-        'URL:' + url,
-        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText('Aprovar e enviar lembrete para ' + al.nome),
-        'TRIGGER:' + (diff > 0 ? '-PT' + diff + 'M' : 'PT0S'), 'END:VALARM');
-      if (S.cfg.antes && S.cfg.antes !== diff) {
-        L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText('Aula de ' + al.nome + ' em ' + (S.cfg.antes >= 60 ? S.cfg.antes / 60 + ' h' : S.cfg.antes + ' min')),
-          'TRIGGER:-PT' + S.cfg.antes + 'M', 'END:VALARM');
-      }
-      L.push('END:VEVENT');
-    });
-    cs.forEach(function (c) {
-      L.push('BEGIN:VEVENT', 'UID:' + c.id + '@agenda-skate', 'DTSTAMP:' + stamp, 'SEQUENCE:' + c.seq, 'STATUS:CANCELLED',
-        'DTSTART:' + icsLocal(c.data, c.hora, 0), 'DTEND:' + icsLocal(c.data, c.hora, 60),
-        'SUMMARY:' + icsText('Aula de skate - ' + c.nome), 'END:VEVENT');
-    });
-    pc.forEach(function (c) {
-      var url = plink(c);
-      L.push('BEGIN:VEVENT', 'UID:pay-' + c.key + '@agenda-skate', 'DTSTAMP:' + stamp, 'SEQUENCE:' + (c.st.seq || 0),
-        'DTSTART;VALUE=DATE:' + c.data.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(c.data, 1).replace(/-/g, ''),
-        'SUMMARY:' + icsText('💰 Cobrar pagamento - ' + c.al.nome),
-        'DESCRIPTION:' + icsText('Fechou 4 aulas. Toque no link para cobrar pelo WhatsApp:\n' + url),
-        'URL:' + url,
-        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText('Aprovar cobrança de ' + c.al.nome), 'TRIGGER:PT8H', 'END:VALARM', 'END:VEVENT');
-    });
-    L.push('END:VCALENDAR');
-    var blob = new Blob([L.map(fold).join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
-    var u = URL.createObjectURL(blob), lnk = document.createElement('a');
-    lnk.href = u; lnk.download = 'aulas-skate.ics'; document.body.appendChild(lnk); lnk.click(); lnk.remove();
-    setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
-    l.forEach(function (a) { a.exp = a.seq || 0; });
-    pc.forEach(function (c) { var s = stget(c.key); s.ev = (s.seq || 0) + '|' + c.data; });
-    S.cancel = (S.cancel || []).filter(function (c) { return cs.indexOf(c) < 0; });
-    save(); render();
-    erro(l.length + ' aula(s), ' + pc.length + ' pagamento(s) e ' + cs.length + ' cancelamento(s) no arquivo.', true);
-  }
+
   function removeAulas(fn) {
-    S.cancel = S.cancel || [];
-    S.aulas = S.aulas.filter(function (a) {
+    S.aulas = S.aulas.filter((a) => {
       if (!fn(a)) return true;
-      if (a.exp !== undefined && a.data >= today()) S.cancel.push({ id: a.id, aluno: a.aluno, nome: nome(a), data: a.data, hora: a.hora, seq: (a.seq || 0) + 1 });
+      if (a.exp !== undefined && a.data >= today()) {
+        S.cancel.push({ id: a.id, aluno: a.aluno, nome: nome(a), data: a.data, hora: a.hora, seq: (a.seq || 0) + 1 });
+      }
       return false;
     });
   }
-  function formEdit(a) {
-    return '<div class="it ed"><div class="tx"><b>' + esc(nome(a)) + '</b>' +
-      '<div class="row"><div><label for="ed-d">Data</label><input type="date" id="ed-d" value="' + a.data + '"></div>' +
-      '<div><label for="ed-h">Hora da aula</label><input type="time" id="ed-h" value="' + a.hora + '"></div></div>' +
-      '<div class="row"><div><label for="ed-l">Local</label><input id="ed-l" value="' + esc(a.local || '') + '"></div>' +
-      '<div><label for="ed-r">Lembrete às</label><input type="time" id="ed-r" value="' + a.lembrete + '"></div></div></div>' +
-      '<div class="btns"><button class="g x" data-act="cancE">Cancelar</button>' +
-      '<button class="ok x" data-act="saveE" data-id="' + a.id + '">Salvar</button></div></div>';
-  }
-  function saveEdit(id) {
-    var a = S.aulas.find(function (x) { return x.id === id; }); if (!a) return;
-    var d = $('ed-d').value, h = $('ed-h').value, r = $('ed-r').value, lc = $('ed-l').value.trim();
-    if (!d || !h || !r) { erro('Preencha data, hora da aula e hora do lembrete.'); return; }
-    var mudouData = d !== a.data;
-    if (mudouData && d < today()) { erro('Escolha uma data de hoje em diante.'); return; }
-    var tempo = d !== a.data || h !== a.hora || r !== a.lembrete;
-    if (tempo || lc !== (a.local || '')) {
-      if (mudouData) {
-        a.rem = { de: (a.rem && a.rem.de) || a.data, motivo: a.res === 'chuva' ? 'chuva' : (a.res === 'mudou' ? 'mudou' : (a.rem ? a.rem.motivo : 'mudou')) };
-        if (a.res === 'chuva' || a.res === 'mudou') delete a.res;
-      }
-      a.data = d; a.hora = h; a.lembrete = r; a.local = lc; a.seq = (a.seq || 0) + 1;
-      if (tempo) { a.status = 'agendada'; delete notified[a.id]; }
-    }
-    editing = null; save(); render(); erro('Aula atualizada.', true);
+
+  function addAluno() {
+    const n = $('an').value.trim(), t = fone($('at').value);
+    if (!n || !t) { erro('Informe o nome e o WhatsApp com DDD (ex.: 19999998888).'); return; }
+    S.alunos.push({ id: uid(), nome: n, tel: t });
+    $('an').value = ''; $('at').value = '';
+    erro(''); save(); render();
   }
 
-  function stget(k) { return S.pag[k] || (S.pag[k] = {}); }
-  function ciclos() {
-    var out = [];
-    S.alunos.forEach(function (al) {
-      var arr = S.aulas.filter(function (a) { return a.aluno === al.id && (!a.res || a.res === 'ok' || (a.res === 'faltou' && S.cfg.faltaConta)); })
-        .sort(function (a, b) { return (a.data + a.hora).localeCompare(b.data + b.hora); });
-      for (var k = 0; k * 4 < arr.length; k++) {
-        var it = arr.slice(k * 4, k * 4 + 4), key = al.id + '_' + k, st = S.pag[key] || {}, comp = it.length === 4;
-        out.push({ key: key, al: al, n: k + 1, it: it, comp: comp, st: st, data: comp ? (st.data || it[3].data) : null });
+  function delAluno(id) {
+    removeAulas((a) => a.aluno === id);
+    S.alunos = S.alunos.filter((a) => a.id !== id);
+    save(); render();
+  }
+
+  function addAula() {
+    const al = $('ls').value, d = $('ld').value, h = $('lh').value, r = $('lr').value, m = $('lm').value.trim();
+    if (!al) return erro('Cadastre um aluno primeiro.');
+    if (!d || !h || !r) return erro('Preencha a data, a hora da aula e a hora do lembrete.');
+    if (d < today()) return erro('Escolha uma data de hoje em diante.');
+    if (!m) return erro('Escreva a mensagem do lembrete.');
+
+    const dias = [...document.querySelectorAll('.dw:checked')].map((c) => +c.value);
+    const datas = [];
+    if (!dias.length) datas.push(d);
+    else {
+      let fim = $('lf').value || addDays(d, 84);
+      const max = addDays(d, 365);
+      if (fim < d) return erro('A data final precisa ser igual ou depois da data da aula.');
+      if (fim > max) fim = max;
+      for (let x = d; x <= fim; x = addDays(x, 1)) {
+        if (dias.includes(new Date(`${x}T12:00:00`).getDay())) datas.push(x);
       }
+      if (!datas.length) return erro('Nenhum dos dias escolhidos cai entre as datas.');
+    }
+
+    const local = $('ll').value.trim();
+    let n = 0;
+    datas.forEach((x, i) => {
+      const dup = S.aulas.some((a) => a.aluno === al && a.data === x && a.hora === h && a.status === 'agendada');
+      if (dup) return;
+      S.aulas.push({ id: uid() + i, aluno: al, data: x, hora: h, local, lembrete: r, msg: m, status: 'agendada' });
+      n++;
     });
-    return out;
+    save(); render();
+    erro(n ? `${n} ${n === 1 ? 'aula marcada.' : 'aulas marcadas.'}` : 'Essas aulas já estavam marcadas.', !!n);
   }
-  function aberto(c) { return c.comp && !c.st.pago && !c.st.cobrado && !c.st.skip; }
-  function pagDue() { var d = today(); return ciclos().filter(function (c) { return aberto(c) && c.data <= d; }); }
-  function pnovo(c) { return c.st.ev !== (c.st.seq || 0) + '|' + c.data; }
-  function pagCal(onlyNew) {
-    var d = today();
-    return ciclos().filter(function (c) { return aberto(c) && c.data >= d && (!filtro || c.al.id === filtro) && (!onlyNew || pnovo(c)); });
+
+  function formEdit(a) {
+    return `<div class="it ed"><div class="tx"><b>${esc(nome(a))}</b>
+      <div class="row"><div><label for="ed-d">Data</label><input type="date" id="ed-d" value="${a.data}"></div>
+      <div><label for="ed-h">Hora da aula</label><input type="time" id="ed-h" value="${a.hora}"></div></div>
+      <div class="row"><div><label for="ed-l">Local</label><input id="ed-l" value="${esc(a.local || '')}"></div>
+      <div><label for="ed-r">Lembrete às</label><input type="time" id="ed-r" value="${a.lembrete}"></div></div></div>
+      <div class="btns"><button class="g x" data-act="cancE">Cancelar</button>
+      <button class="ok x" data-act="saveE" data-id="${a.id}">Salvar</button></div></div>`;
   }
-  function pmsg(c) {
-    var v = { nome: c.al.nome, datas: c.it.map(function (a) { return fd(a.data).slice(0, 5); }).join(', '), data: fd(c.data) };
-    return (S.cfg.pm || '').replace(/\{(nome|datas|data)\}/g, function (m, k) { return v[k]; });
+
+  function saveEdit(id) {
+    const a = aulaById(id);
+    if (!a) return;
+    const d = $('ed-d').value, h = $('ed-h').value, r = $('ed-r').value, lc = $('ed-l').value.trim();
+    if (!d || !h || !r) return erro('Preencha data, hora da aula e hora do lembrete.');
+    const mudouData = d !== a.data;
+    if (mudouData && d < today()) return erro('Escolha uma data de hoje em diante.');
+    const tempo = mudouData || h !== a.hora || r !== a.lembrete;
+    if (tempo || lc !== (a.local || '')) {
+      if (mudouData) {
+        const motivo = a.res === 'chuva' ? 'chuva' : a.res === 'mudou' ? 'mudou' : (a.rem ? a.rem.motivo : 'mudou');
+        a.rem = { de: (a.rem && a.rem.de) || a.data, motivo };
+        if (a.res === 'chuva' || a.res === 'mudou') delete a.res;
+      }
+      Object.assign(a, { data: d, hora: h, lembrete: r, local: lc, seq: (a.seq || 0) + 1 });
+      if (tempo) { a.status = 'agendada'; notified.delete(a.id); }
+    }
+    ui.editing = null; save(); render(); erro('Aula atualizada.', true);
   }
-  function plink(c) { return 'https://wa.me/' + c.al.tel + '?text=' + encodeURIComponent(pmsg(c)); }
-  function formPag(c) {
-    return '<div class="it ed"><div class="tx"><b>' + esc(c.al.nome) + '</b> · Pacote ' + c.n +
-      '<label for="ep-d">Data do pagamento</label><input type="date" id="ep-d" value="' + c.data + '"></div>' +
-      '<div class="btns"><button class="g x" data-act="cancP">Cancelar</button><button class="ok x" data-act="saveP" data-id="' + c.key + '">Salvar</button></div></div>';
-  }
-  function savePag(key) {
-    var d = $('ep-d').value;
-    if (!d) { erro('Escolha a data do pagamento.'); return; }
-    var s = stget(key); s.data = d; s.seq = (s.seq || 0) + 1; delete s.skip; delete s.cobrado;
-    editPag = null; save(); render(); erro('Data do pagamento atualizada.', true);
-  }
+
   function setRes(id, v) {
-    var a = S.aulas.find(function (x) { return x.id === id; }); if (!a) return;
-    var old = a.res, nv = old === v ? undefined : v;
+    const a = aulaById(id);
+    if (!a) return;
+    const old = a.res, nv = old === v ? undefined : v;
     if ((old && CANC[old]) || (nv && CANC[nv])) {
       a.seq = (a.seq || 0) + 1;
       if (nv && CANC[nv] && a.exp !== undefined && a.data >= today()) {
-        (S.cancel = S.cancel || []).push({ id: a.id, aluno: a.aluno, nome: nome(a), data: a.data, hora: a.hora, seq: a.seq });
+        S.cancel.push({ id: a.id, aluno: a.aluno, nome: nome(a), data: a.data, hora: a.hora, seq: a.seq });
         a.exp = undefined;
       }
     }
     if (nv) a.res = nv; else delete a.res;
-    editing = (nv === 'chuva' || nv === 'mudou') ? id : null;
+    ui.editing = (nv === 'chuva' || nv === 'mudou') ? id : null;
     save(); render();
   }
 
-  function setStatus(id, st) { var a = S.aulas.find(function (x) { return x.id === id; }); if (a) { a.status = st; save(); } }
-  function delAluno(id) {
-    if (armed !== id) {
-      armed = id; render();
-      setTimeout(function () { if (armed === id) { armed = null; render(); } }, 3000);
-      return;
-    }
-    armed = null;
-    removeAulas(function (a) { return a.aluno === id; });
-    S.alunos = S.alunos.filter(function (a) { return a.id !== id; });
+  function setStatus(id, st) {
+    const a = aulaById(id);
+    if (a) { a.status = st; save(); }
+  }
+
+  /* ========== Pagamentos (pacotes de 4 aulas) ========== */
+  const stget = (k) => S.pag[k] || (S.pag[k] = {});
+
+  function ciclos() {
+    const out = [];
+    S.alunos.forEach((al) => {
+      const arr = S.aulas
+        .filter((a) => a.aluno === al.id && (!a.res || a.res === 'ok' || (a.res === 'faltou' && S.cfg.faltaConta)))
+        .sort(cmpAula);
+      for (let k = 0; k * PACOTE < arr.length; k++) {
+        const it = arr.slice(k * PACOTE, (k + 1) * PACOTE), key = `${al.id}_${k}`, st = S.pag[key] || {};
+        const comp = it.length === PACOTE;
+        out.push({ key, al, n: k + 1, it, comp, st, data: comp ? (st.data || it[PACOTE - 1].data) : null });
+      }
+    });
+    return out;
+  }
+
+  // id da aula -> { n: nº do pacote, i: posição no pacote }
+  function pacoteMap() {
+    const m = {};
+    ciclos().forEach((c) => c.it.forEach((a, i) => { m[a.id] = { n: c.n, i: i + 1 }; }));
+    return m;
+  }
+  const aberto = (c) => c.comp && !c.st.pago && !c.st.cobrado && !c.st.skip;
+  const pagDue = () => { const d = today(); return ciclos().filter((c) => aberto(c) && c.data <= d); };
+  const pnovo = (c) => c.st.ev !== `${c.st.seq || 0}|${c.data}`;
+  const pagCal = (onlyNew) => {
+    const d = today();
+    return ciclos().filter((c) => aberto(c) && c.data >= d && (!ui.filtro || c.al.id === ui.filtro) && (!onlyNew || pnovo(c)));
+  };
+  const aulasTxt = (c) => c.it.map((a) => fd2(a.data) + (a.res ? ` ${ICON[a.res]}` : '')).join(', ');
+
+  function pmsg(c) {
+    return fill(S.cfg.pm || '', { nome: c.al.nome, datas: c.it.map((a) => fd2(a.data)).join(', '), data: fd(c.data) });
+  }
+  const plink = (c) => waLink(c.al.tel, pmsg(c));
+
+  function formPag(c) {
+    return `<div class="it ed"><div class="tx"><b>${esc(c.al.nome)}</b> · Pacote ${c.n}
+      <label for="ep-d">Data do pagamento</label><input type="date" id="ep-d" value="${c.data}"></div>
+      <div class="btns"><button class="g x" data-act="cancP">Cancelar</button><button class="ok x" data-act="saveP" data-id="${c.key}">Salvar</button></div></div>`;
+  }
+
+  function savePag(key) {
+    const d = $('ep-d').value;
+    if (!d) return erro('Escolha a data do pagamento.');
+    const s = stget(key);
+    s.data = d; s.seq = (s.seq || 0) + 1;
+    delete s.skip; delete s.cobrado;
+    ui.editPag = null; save(); render(); erro('Data do pagamento atualizada.', true);
+  }
+
+  // Painel de confirmação: forma de pagamento + data do recebimento
+  function formPagar(c) {
+    const sel = S.cfg.forma || 'Pix', hoje = today();
+    const chips = FORMAS.map((f) =>
+      `<label class="chip"><input type="radio" name="pf" value="${f}"${f === sel ? ' checked' : ''}><span>${f}</span></label>`).join('');
+    return `<div class="it ed" id="pagarForm"><div class="tx"><b>💰 ${esc(c.al.nome)}</b> · Pacote ${c.n}
+      <small>Aulas: ${aulasTxt(c)}</small>
+      <p class="note">Confirma que o pagamento deste pacote de ${PACOTE} aulas foi recebido?</p>
+      <label>Forma de pagamento</label><div class="formas">${chips}</div>
+      <label for="pg-d">Data do pagamento</label><input type="date" id="pg-d" value="${hoje}" max="${hoje}"></div>
+      <div class="btns"><button class="g x" data-act="cancG">Cancelar</button>
+      <button class="ok x" data-act="confG" data-id="${c.key}">Confirmar pagamento</button></div></div>`;
+  }
+
+  function confirmarPago(key) {
+    const sel = document.querySelector('input[name="pf"]:checked');
+    const forma = sel ? sel.value : 'Outro', d = $('pg-d').value || today();
+    if (d > today()) return erro('A data do pagamento não pode ser no futuro.');
+    const s = stget(key);
+    Object.assign(s, { pago: true, pagoEm: d, forma });
+    S.cfg.forma = forma;
+    ui.payConfirm = null; save(); render();
+    erro('Pagamento registrado.', true);
+  }
+
+  function desfazerPago(key) {
+    const s = stget(key);
+    delete s.pago; delete s.pagoEm; delete s.forma;
     save(); render();
   }
+
+  /* ========== Confirmação em dois toques (Remover / Excluir / Desfazer) ========== */
+  function confirmar(chave, fn) {
+    if (ui.armed === chave) { ui.armed = null; fn(); return; }
+    ui.armed = chave;
+    render();
+    setTimeout(() => { if (ui.armed === chave) { ui.armed = null; render(); } }, 3000);
+  }
+  const rotulo = (chave, normal, armado = 'Confirmar?') => (ui.armed === chave ? armado : normal);
+
+  /* ========== Avisos (mensagem na tela + notificação do navegador) ========== */
+  function notify(texto) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try { new Notification('Agenda Skate 🛹', { body: texto }); } catch { /* ignora */ }
+  }
+
+  function renderAviso(p, pd) {
+    const itens = [
+      ...p.map((a) => `aula de ${nome(a)} às ${a.hora}`),
+      ...pd.map((c) => `cobrança de ${c.al.nome} (pacote ${c.n})`)
+    ];
+    const el = $('aviso');
+    el.hidden = !itens.length;
+    el.innerHTML = itens.length
+      ? `<span>🔔 ${itens.length === 1 ? '1 aviso aguardando' : `${itens.length} avisos aguardando`} sua aprovação: ${esc(itens.join(' · '))}</span>` +
+        '<button class="x" data-act="goPend">Ver</button>'
+      : '';
+  }
+
+  /* ========== Exportação .ics ========== */
+  const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+
+  function fold(line) {
+    const enc = new TextEncoder();
+    let out = '', cur = '', len = 0;
+    for (const ch of line) {
+      const n = enc.encode(ch).length;
+      if (len + n > 73) { out += `${cur}\r\n `; cur = ''; len = 1; }
+      cur += ch; len += n;
+    }
+    return out + cur;
+  }
+
+  function icsLocal(d, h, add) {
+    const x = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +h.slice(0, 2), +h.slice(3, 5) + add);
+    return `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+  }
+
+  function vevAula(a, stamp) {
+    const al = aluno(a.aluno), url = waLink(al.tel, msg(a)), diff = mins(a.hora) - mins(a.lembrete);
+    const L = ['BEGIN:VEVENT', `UID:${a.id}@agenda-skate`, `DTSTAMP:${stamp}`, `SEQUENCE:${a.seq || 0}`, 'STATUS:CONFIRMED',
+      `DTSTART:${icsLocal(a.data, a.hora, 0)}`, `DTEND:${icsLocal(a.data, a.hora, 60)}`,
+      `SUMMARY:${icsText(`Aula de skate - ${al.nome}`)}`,
+      `LOCATION:${icsText(a.local || '')}`,
+      `DESCRIPTION:${icsText(`Toque no link para enviar o lembrete pelo WhatsApp:\n${url}\n\nMensagem: ${msg(a)}`)}`,
+      `URL:${url}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`Aprovar e enviar lembrete para ${al.nome}`)}`,
+      `TRIGGER:${diff > 0 ? `-PT${diff}M` : 'PT0S'}`, 'END:VALARM'];
+    if (S.cfg.antes && S.cfg.antes !== diff) {
+      const quando = S.cfg.antes >= 60 ? `${S.cfg.antes / 60} h` : `${S.cfg.antes} min`;
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`Aula de ${al.nome} em ${quando}`)}`,
+        `TRIGGER:-PT${S.cfg.antes}M`, 'END:VALARM');
+    }
+    L.push('END:VEVENT');
+    return L;
+  }
+
+  const vevCancel = (c, stamp) => ['BEGIN:VEVENT', `UID:${c.id}@agenda-skate`, `DTSTAMP:${stamp}`, `SEQUENCE:${c.seq}`, 'STATUS:CANCELLED',
+    `DTSTART:${icsLocal(c.data, c.hora, 0)}`, `DTEND:${icsLocal(c.data, c.hora, 60)}`,
+    `SUMMARY:${icsText(`Aula de skate - ${c.nome}`)}`, 'END:VEVENT'];
+
+  function vevPag(c, stamp) {
+    const url = plink(c);
+    return ['BEGIN:VEVENT', `UID:pay-${c.key}@agenda-skate`, `DTSTAMP:${stamp}`, `SEQUENCE:${c.st.seq || 0}`,
+      `DTSTART;VALUE=DATE:${c.data.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(c.data, 1).replace(/-/g, '')}`,
+      `SUMMARY:${icsText(`💰 Cobrar pagamento - ${c.al.nome}`)}`,
+      `DESCRIPTION:${icsText(`Fechou ${PACOTE} aulas. Toque no link para cobrar pelo WhatsApp:\n${url}`)}`,
+      `URL:${url}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`Aprovar cobrança de ${c.al.nome}`)}`, 'TRIGGER:PT8H', 'END:VALARM', 'END:VEVENT'];
+  }
+
+  function exportIcs(onlyNew) {
+    const l = listaFiltrada().filter((a) => !onlyNew || novas(a)), cs = cancelsFiltrados(), pc = pagCal(onlyNew);
+    if (!l.length && !cs.length && !pc.length) {
+      return erro(onlyNew ? 'Nada novo ou alterado para exportar.' : 'Não há aulas futuras para exportar.');
+    }
+    const stamp = new Date().toISOString().replace(/[-:]|\.\d{3}/g, '');
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Agenda Skate//PT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Aulas de Skate'];
+    l.forEach((a) => L.push(...vevAula(a, stamp)));
+    cs.forEach((c) => L.push(...vevCancel(c, stamp)));
+    pc.forEach((c) => L.push(...vevPag(c, stamp)));
+    L.push('END:VCALENDAR');
+
+    const blob = new Blob([`${L.map(fold).join('\r\n')}\r\n`], { type: 'text/calendar;charset=utf-8' });
+    const u = URL.createObjectURL(blob), lnk = document.createElement('a');
+    lnk.href = u; lnk.download = 'aulas-skate.ics';
+    document.body.appendChild(lnk); lnk.click(); lnk.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 5000);
+
+    l.forEach((a) => { a.exp = a.seq || 0; });
+    pc.forEach((c) => { const s = stget(c.key); s.ev = `${s.seq || 0}|${c.data}`; });
+    S.cancel = S.cancel.filter((c) => !cs.includes(c));
+    save(); render();
+    erro(`${l.length} aula(s), ${pc.length} pagamento(s) e ${cs.length} cancelamento(s) no arquivo.`, true);
+  }
+
+  /* ========== Renderização ========== */
+  const optAlunos = () => S.alunos.map((a) => `<option value="${a.id}">${esc(a.nome)}</option>`).join('');
+
+  function renderAlunos() {
+    const cur = $('ls').value;
+    $('ls').innerHTML = optAlunos();
+    if (cur && aluno(cur)) $('ls').value = cur;
+    $('alunos').innerHTML = S.alunos.map((a) =>
+      `<div class="it"><div class="tx">${esc(a.nome)}<small>+${a.tel}</small></div>
+       <div class="btns"><button class="g x" data-act="delA" data-id="${a.id}">${rotulo(`delA:${a.id}`, 'Remover')}</button></div></div>`
+    ).join('') || '<div class="vazio">Nenhum aluno ainda.</div>';
+  }
+
+  function renderPend(p, pd) {
+    $('pendCard').hidden = !(p.length || pd.length);
+    const aulas = p.map((a) => {
+      const al = aluno(a.aluno);
+      return `<div class="it col"><div class="tx"><b>${esc(al.nome)}</b> · aula às ${a.hora}<small>${esc(msg(a))}</small></div>
+        <div class="btns"><a class="btn ok x" data-act="send" data-id="${a.id}" href="${waLink(al.tel, msg(a))}" target="_blank" rel="noopener">Aprovar e enviar</a>
+        <button class="g x" data-act="skip" data-id="${a.id}">Pular</button></div></div>`;
+    });
+    const pags = pd.map((c) => ui.payConfirm === c.key ? formPagar(c) :
+      `<div class="it col"><div class="tx"><b>💰 ${esc(c.al.nome)}</b> · pagamento do pacote ${c.n}<small>${esc(pmsg(c))}</small></div>
+        <div class="btns"><a class="btn ok x" data-act="cobrar" data-id="${c.key}" href="${plink(c)}" target="_blank" rel="noopener">Aprovar e cobrar</a>
+        <button class="g x" data-act="pagar" data-id="${c.key}">Já pago</button>
+        <button class="g x" data-act="paySkip" data-id="${c.key}">Pular</button></div></div>`);
+    $('pend').innerHTML = aulas.concat(pags).join('');
+  }
+
+  const pacTxt = (pm, a) => (pm[a.id] ? `pacote ${pm[a.id].n} · aula ${pm[a.id].i}/${PACOTE}` : '');
+
+  function badge(a) {
+    if (a.res) return `<span class="tag${a.res === 'ok' ? ' s' : a.res === 'faltou' ? ' m' : ''}">${ICON[a.res]} ${LABEL[a.res]}</span>`;
+    if (a.status === 'expirada') return '<span class="tag m">sem registro</span>';
+    if (a.status === 'enviada') return '<span class="tag s">lembrete enviado</span>';
+    return `<span class="tag">${a.status}</span>`;
+  }
+
+  function renderReg() {
+    const pr = pendReg(), pm = pacoteMap();
+    const la = ui.lastReg && aulaById(ui.lastReg.id);
+    if (!la || la.res !== ui.lastReg.v) ui.lastReg = null;
+    $('regCard').hidden = !(pr.length || ui.lastReg);
+    const undo = ui.lastReg
+      ? `<div class="desfaz"><span>${ICON[ui.lastReg.v]} ${esc(nome(la))} · ${fd2(la.data)} registrada: ${LABEL[ui.lastReg.v]}</span>
+         <button class="g x" data-act="regUndo">Desfazer</button></div>` : '';
+    const itens = pr.slice(0, MAX_REG).map((a) => {
+      const info = [a.local, pacTxt(pm, a)].filter(Boolean).map(esc).join(' · ');
+      const bt = ['ok', 'faltou', 'chuva', 'mudou'].map((v) =>
+        `<button class="${v === 'ok' ? 'ok' : 'g'}" data-act="reg" data-id="${a.id}" data-v="${v}">${ICON[v]} ${SHORT[v]}</button>`).join('');
+      return `<div class="it st"><div class="tx"><b>${esc(nome(a))}</b> · ${diaTxt(a.data)} às ${a.hora}${info ? `<small>${info}</small>` : ''}</div>
+        <div class="reg">${bt}</div></div>`;
+    }).join('');
+    const mais = pr.length > MAX_REG ? `<p class="note">E mais ${pr.length - MAX_REG} aula(s) pendentes de registro.</p>` : '';
+    $('reg').innerHTML = undo + itens + mais;
+  }
+
+  function renderResumo() {
+    const hoje = today();
+    $('resumo').innerHTML = S.alunos.filter((al) => !ui.filtro || al.id === ui.filtro).map((al) => {
+      const c = { ok: 0, faltou: 0, chuva: 0, mudou: 0 };
+      let vir = 0;
+      S.aulas.forEach((a) => {
+        if (a.aluno !== al.id) return;
+        if (a.res) c[a.res]++; else if (a.data >= hoje) vir++;
+      });
+      return `<div class="resumo"><b>${esc(al.nome)}</b>
+        <span title="Realizadas">✅ ${c.ok}</span><span title="Faltas">❌ ${c.faltou}</span>
+        <span title="Chuva">☔ ${c.chuva}</span><span title="Data alterada">📅 ${c.mudou}</span>
+        <span title="Aulas a vir">🗓 ${vir} a vir</span></div>`;
+    }).join('');
+  }
+
+  function renderAulas() {
+    const d = today(), pm = pacoteMap();
+    const l = S.aulas
+      .filter((a) => (!ui.filtro || a.aluno === ui.filtro) && (ui.hist || a.data >= d || !a.res || a.res === 'chuva' || a.res === 'mudou'))
+      .sort(cmpAula);
+    let dia = '';
+    $('aulas').innerHTML = l.map((a) => {
+      const cab = a.data !== dia ? `<div class="dia${a.data === d ? ' hoje' : ''}">${diaTxt(a.data)}</div>` : '';
+      dia = a.data;
+      if (ui.editing === a.id) return cab + formEdit(a);
+      const mk = a.status === 'agendada' && !a.res && novas(a) ? `<span class="tag m">${a.exp === undefined ? 'novo' : 'alterado'}</span>` : '';
+      const rem = a.rem ? `${a.rem.motivo === 'chuva' ? '☔' : '📅'} remarcada de ${fd(a.rem.de)}` : '';
+      const info = [a.local ? esc(a.local) : '', `lembrete ${a.lembrete}`, pacTxt(pm, a), rem].filter(Boolean).join(' · ');
+      const rb = Object.keys(ICON).map((v) =>
+        `<button class="g${a.res === v ? ' on' : ''}" data-act="res" data-id="${a.id}" data-v="${v}" aria-label="${LABEL[v]}" aria-pressed="${a.res === v}" title="${LABEL[v]}">${ICON[v]} ${SHORT[v]}</button>`).join('');
+      return `${cab}<div class="it aula"><div class="hora">${a.hora}</div>
+        <div class="tx"><b>${esc(nome(a))}</b> ${badge(a)} ${mk}<small>${info}</small><div class="res">${rb}</div></div>
+        <div class="btns"><button class="g x" data-act="edit" data-id="${a.id}" aria-label="Editar aula">✎</button>
+        <button class="g x" data-act="delL" data-id="${a.id}" aria-label="Excluir aula">${rotulo(`delL:${a.id}`, '✕', 'Excluir?')}</button></div></div>`;
+    }).join('') || '<div class="vazio">Nenhuma aula para mostrar.</div>';
+  }
+
+  function estadoPag(c, hoje) {
+    const s = c.st;
+    if (s.pago) return ['✅ pago', 's'];
+    if (s.cobrado) return ['💬 cobrado', ''];
+    if (!c.comp) return [`${c.it.length}/${PACOTE} aulas`, ''];
+    if (s.skip) return ['dispensado', ''];
+    return c.data <= hoje ? ['⏰ vencido', 'm'] : ['pendente', ''];
+  }
+
+  function renderPags() {
+    const hoje = today();
+    const cs = ciclos()
+      .filter((c) => !ui.filtro || c.al.id === ui.filtro)
+      .sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+    const formNoAviso = pagDue().some((c) => c.key === ui.payConfirm);
+    $('pags').innerHTML = cs.map((c) => {
+      if (ui.editPag === c.key) return formPag(c);
+      if (ui.payConfirm === c.key && !formNoAviso) return formPagar(c);
+      const s = c.st, [txt, cls] = estadoPag(c, hoje);
+      const quando = s.pago
+        ? `Pago em ${fd(s.pagoEm || c.data)}${s.forma ? ` via ${esc(s.forma)}` : ''}`
+        : c.comp ? `Pagamento em ${fd(c.data)}` : 'Pagamento definido na 4ª aula';
+      const acoes = !c.comp ? '' :
+        `<div class="btns"><button class="g x" data-act="editP" data-id="${c.key}" aria-label="Editar data do pagamento">✎</button>` +
+        (s.pago ? '' : `<a class="btn x" data-act="cobrar" data-id="${c.key}" href="${plink(c)}" target="_blank" rel="noopener" aria-label="Cobrar no WhatsApp">💬</a>`) +
+        (s.pago
+          ? `<button class="g x" data-act="desfazer" data-id="${c.key}">${rotulo(`desfazer:${c.key}`, 'Desfazer')}</button>`
+          : `<button class="g x" data-act="pagar" data-id="${c.key}">💰 Pago</button>`) + '</div>';
+      return `<div class="it"><div class="tx"><b>${esc(c.al.nome)}</b> · Pacote ${c.n} <span class="tag ${cls}">${txt}</span>
+        <small>${quando} · aulas: ${aulasTxt(c)}</small></div>${acoes}</div>`;
+    }).join('') || '<div class="vazio">Os pacotes aparecem quando houver aulas marcadas.</div>';
+  }
+
+  const sig = () => `${today()}|${due().map((a) => a.id)}|${pagDue().map((c) => c.key)}|${pendReg().map((a) => a.id)}`;
 
   function render() {
     expire();
-    var cur = $('ls').value;
-    $('ls').innerHTML = S.alunos.map(function (a) { return '<option value="' + a.id + '">' + esc(a.nome) + '</option>'; }).join('');
-    if (cur && aluno(cur)) $('ls').value = cur;
+    const p = due(), pd = pagDue();
 
-    $('alunos').innerHTML = S.alunos.map(function (a) {
-      return '<div class="it"><div class="tx">' + esc(a.nome) + '<small>+' + a.tel + '</small></div>' +
-        '<div class="btns"><button class="g x" data-act="delA" data-id="' + a.id + '">' + (armed === a.id ? 'Confirmar?' : 'Remover') + '</button></div></div>';
-    }).join('') || '<div class="vazio">Nenhum aluno ainda.</div>';
+    renderAlunos();
+    renderAviso(p, pd);
+    renderPend(p, pd);
 
-    var p = due(), pd = pagDue();
-    $('pendCard').hidden = !(p.length || pd.length);
-    $('pend').innerHTML = p.map(function (a) {
-      var al = aluno(a.aluno); if (!al) return '';
-      var url = 'https://wa.me/' + al.tel + '?text=' + encodeURIComponent(msg(a));
-      return '<div class="it col"><div class="tx"><b>' + esc(al.nome) + '</b> · aula às ' + a.hora + '<small>' + esc(msg(a)) + '</small></div>' +
-        '<div class="btns"><a class="btn ok x" data-act="send" data-id="' + a.id + '" href="' + url + '" target="_blank" rel="noopener">Aprovar e enviar</a>' +
-        '<button class="g x" data-act="skip" data-id="' + a.id + '">Pular</button></div></div>';
-    }).join('') + pd.map(function (c) {
-      return '<div class="it col"><div class="tx"><b>💰 ' + esc(c.al.nome) + '</b> · pagamento do pacote ' + c.n + '<small>' + esc(pmsg(c)) + '</small></div>' +
-        '<div class="btns"><a class="btn ok x" data-act="cobrar" data-id="' + c.key + '" href="' + plink(c) + '" target="_blank" rel="noopener">Aprovar e cobrar</a>' +
-        '<button class="g x" data-act="pago" data-id="' + c.key + '">Já pago</button>' +
-        '<button class="g x" data-act="paySkip" data-id="' + c.key + '">Pular</button></div></div>';
-    }).join('');
-
-    if (filtro && !aluno(filtro)) filtro = '';
-    $('fa').innerHTML = '<option value="">Todos os alunos</option>' + S.alunos.map(function (a) { return '<option value="' + a.id + '">' + esc(a.nome) + '</option>'; }).join('');
-    $('fa').value = filtro;
-    $('hist').checked = hist;
+    if (ui.filtro && !aluno(ui.filtro)) ui.filtro = '';
+    $('fa').innerHTML = `<option value="">Todos os alunos</option>${optAlunos()}`;
+    $('fa').value = ui.filtro;
+    $('hist').checked = ui.hist;
     $('antes').value = String(S.cfg.antes);
     $('fc').checked = !!S.cfg.faltaConta;
     if (document.activeElement !== $('pm')) $('pm').value = S.cfg.pm;
-    var d = today();
-    var l = S.aulas.filter(function (a) { return (!filtro || a.aluno === filtro) && (hist || a.data >= d || !a.res || a.res === 'chuva' || a.res === 'mudou'); })
-      .sort(function (a, b) { return (a.data + a.hora).localeCompare(b.data + b.hora); });
-    $('aulas').innerHTML = l.map(function (a) {
-      if (editing === a.id) return formEdit(a);
-      var mk = a.status === 'agendada' && !a.res && novas(a) ? '<span class="tag m">' + (a.exp === undefined ? 'novo' : 'alterado') + '</span>' : '';
-      var rem = a.rem ? ' · ' + (a.rem.motivo === 'chuva' ? '☔' : '📅') + ' remarcada de ' + fd(a.rem.de) : '';
-      var rb = ['ok', 'chuva', 'mudou', 'faltou'].map(function (v) {
-        return '<button class="g' + (a.res === v ? ' on' : '') + '" data-act="res" data-id="' + a.id + '" data-v="' + v + '" aria-label="' + RL[v] + '" aria-pressed="' + (a.res === v) + '" title="' + RL[v] + '">' + IC[v] + '</button>';
-      }).join('');
-      return '<div class="it"><div class="tx"><b>' + esc(nome(a)) + '</b> · ' + fd(a.data) + ' às ' + a.hora + (a.res ? ' ' + IC[a.res] : '') +
-        '<small>' + esc(a.local || '') + ' · lembrete ' + a.lembrete + rem + '</small><div class="res">' + rb + '</div></div>' +
-        '<div class="btns">' + mk + (a.res ? '' : '<span class="tag' + (a.status === 'enviada' ? ' s' : '') + '">' + a.status + '</span>') +
-        '<button class="g x" data-act="edit" data-id="' + a.id + '" aria-label="Editar aula">✎</button>' +
-        '<button class="g x" data-act="delL" data-id="' + a.id + '" aria-label="Excluir aula">✕</button></div></div>';
-    }).join('') || '<div class="vazio">Nenhuma aula para mostrar.</div>';
 
-    var cs = ciclos().filter(function (c) { return !filtro || c.al.id === filtro; })
-      .sort(function (a, b) { return (a.data || '9999').localeCompare(b.data || '9999'); });
-    $('pags').innerHTML = cs.map(function (c) {
-      if (editPag === c.key) return formPag(c);
-      var s = c.st;
-      var est = s.pago ? ['✅ pago', 's'] : s.cobrado ? ['💬 cobrado', ''] : !c.comp ? [c.it.length + '/4 aulas', ''] : s.skip ? ['dispensado', ''] : c.data <= d ? ['⏰ vencido', 'm'] : ['pendente', ''];
-      var aulas = c.it.map(function (a) { return fd(a.data).slice(0, 5) + (a.res ? ' ' + IC[a.res] : ''); }).join(', ');
-      return '<div class="it"><div class="tx"><b>' + esc(c.al.nome) + '</b> · Pacote ' + c.n + ' <span class="tag ' + est[1] + '">' + est[0] + '</span>' +
-        '<small>' + (c.comp ? 'Pagamento em ' + fd(c.data) : 'Pagamento definido na 4ª aula') + ' · aulas: ' + aulas + '</small></div>' +
-        (c.comp ? '<div class="btns"><button class="g x" data-act="editP" data-id="' + c.key + '" aria-label="Editar data do pagamento">✎</button>' +
-          (s.pago ? '' : '<a class="btn x" data-act="cobrar" data-id="' + c.key + '" href="' + plink(c) + '" target="_blank" rel="noopener" aria-label="Cobrar no WhatsApp">💬</a>') +
-          '<button class="g x" data-act="pago" data-id="' + c.key + '">' + (s.pago ? 'Desfazer' : '💰 Pago') + '</button></div>' : '') + '</div>';
-    }).join('') || '<div class="vazio">Os pacotes aparecem quando houver aulas marcadas.</div>';
-    $('icsNew').textContent = '📅 Exportar só novas/alteradas (' + (listaFiltrada().filter(novas).length + cancelsFiltrados().length + pagCal(true).length) + ')';
+    renderReg();
+    renderResumo();
+    renderAulas();
+    renderPags();
 
-    document.title = (p.length + pd.length ? '(' + (p.length + pd.length) + ') ' : '') + 'Agenda Skate';
+    $('icsNew').textContent = `📅 Exportar só novas/alteradas (${listaFiltrada().filter(novas).length + cancelsFiltrados().length + pagCal(true).length})`;
+    const total = p.length + pd.length + pendReg().length;
+    document.title = `${total ? `(${total}) ` : ''}Agenda Skate`;
     $('notif').hidden = !('Notification' in window) || Notification.permission !== 'default';
-    lastSig = sig();
-    p.forEach(function (a) { if (!notified[a.id]) { notified[a.id] = 1; notify(a); } });
-    pd.forEach(function (c) { if (!notified[c.key]) { notified[c.key] = 1; notify({ aluno: c.al.id }); } });
-  }
-  function tick() { if (editing || editPag) return; expire(); if (sig() !== lastSig) render(); }
+    ui.lastSig = sig();
 
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest ? e.target.closest('[data-act]') : null;
-    if (!b) return;
-    var act = b.getAttribute('data-act'), id = b.getAttribute('data-id'), v = b.getAttribute('data-v');
-    if (act === 'addA') addAluno();
-    else if (act === 'addL') addAula();
-    else if (act === 'icsNew') exportIcs(true);
-    else if (act === 'icsAll') exportIcs(false);
-    else if (act === 'edit') { editing = id; render(); }
-    else if (act === 'cancE') { editing = null; render(); }
-    else if (act === 'saveE') saveEdit(id);
-    else if (act === 'res') setRes(id, v);
-    else if (act === 'editP') { editPag = id; render(); }
-    else if (act === 'cancP') { editPag = null; render(); }
-    else if (act === 'saveP') savePag(id);
-    else if (act === 'pago') { var s1 = stget(id); s1.pago = !s1.pago; save(); render(); }
-    else if (act === 'paySkip') { stget(id).skip = true; save(); render(); }
-    else if (act === 'cobrar') { stget(id).cobrado = true; save(); setTimeout(render, 600); }
-    else if (act === 'delA') delAluno(id);
-    else if (act === 'delL') { removeAulas(function (a) { return a.id === id; }); save(); render(); }
-    else if (act === 'skip') { setStatus(id, 'dispensada'); render(); }
-    else if (act === 'send') { setStatus(id, 'enviada'); setTimeout(render, 600); }
-    else if (act === 'notif') {
-      try { Notification.requestPermission().then(render); } catch (er) { render(); }
+    // ao abrir a edição de uma aula (ex.: depois de marcar chuva), leva a tela até o formulário
+    if (ui.editing && ui.scrolledFor !== ui.editing) {
+      ui.scrolledFor = ui.editing;
+      const el = $('ed-d');
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
+    if (!ui.editing) ui.scrolledFor = null;
+
+    p.forEach((a) => { if (!notified.has(a.id)) { notified.add(a.id); notify(`Aprove o lembrete da aula de ${nome(a)} às ${a.hora}`); } });
+    pd.forEach((c) => { if (!notified.has(c.key)) { notified.add(c.key); notify(`Aprove a cobrança de ${c.al.nome} (pacote ${c.n})`); } });
+  }
+
+  function tick() {
+    if (ui.editing || ui.editPag || ui.payConfirm) return; // não apaga formulário aberto
+    expire();
+    if (sig() !== ui.lastSig) render();
+  }
+
+  /* ========== Ações (delegação de eventos) ========== */
+  const depois = () => setTimeout(render, 600); // dá tempo do link do WhatsApp abrir
+
+  const ACOES = {
+    addA: addAluno,
+    addL: addAula,
+    icsNew: () => exportIcs(true),
+    icsAll: () => exportIcs(false),
+    edit: (id) => { ui.editing = id; render(); },
+    cancE: () => { ui.editing = null; render(); },
+    saveE: saveEdit,
+    res: setRes,
+    reg: (id, v) => { ui.lastReg = { id, v }; setRes(id, v); },
+    regUndo: () => {
+      const l = ui.lastReg, a = l && aulaById(l.id);
+      ui.lastReg = null;
+      if (a && a.res === l.v) setRes(l.id, l.v); else render();
+    },
+    editP: (id) => { ui.editPag = id; render(); },
+    cancP: () => { ui.editPag = null; render(); },
+    saveP: savePag,
+    pagar: (id) => {
+      ui.payConfirm = id; render();
+      const f = $('pagarForm');
+      if (f) f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
+    cancG: () => { ui.payConfirm = null; render(); },
+    confG: confirmarPago,
+    desfazer: (id) => confirmar(`desfazer:${id}`, () => desfazerPago(id)),
+    paySkip: (id) => { stget(id).skip = true; save(); render(); },
+    cobrar: (id) => { stget(id).cobrado = true; save(); depois(); },
+    delA: (id) => confirmar(`delA:${id}`, () => delAluno(id)),
+    delL: (id) => confirmar(`delL:${id}`, () => { removeAulas((a) => a.id === id); save(); render(); }),
+    skip: (id) => { setStatus(id, 'dispensada'); render(); },
+    send: (id) => { setStatus(id, 'enviada'); depois(); },
+    goPend: () => $('pendCard').scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    notif: () => {
+      try { Notification.requestPermission().then(render); } catch { render(); }
+    }
+  };
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!b) return;
+    const fn = ACOES[b.dataset.act];
+    if (fn) fn(b.dataset.id, b.dataset.v);
   });
 
-  document.addEventListener('change', function (e) {
-    var t = e.target; if (!t) return;
-    if (t.id === 'fa') { filtro = t.value; render(); }
-    else if (t.id === 'hist') { hist = t.checked; render(); }
-    else if (t.id === 'antes') { S.cfg.antes = +t.value; S.aulas.forEach(function (a) { if (a.exp !== undefined) a.seq = (a.seq || 0) + 1; }); save(); render(); }
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t) return;
+    if (t.id === 'fa') { ui.filtro = t.value; render(); }
+    else if (t.id === 'hist') { ui.hist = t.checked; render(); }
+    else if (t.id === 'antes') {
+      S.cfg.antes = +t.value;
+      S.aulas.forEach((a) => { if (a.exp !== undefined) a.seq = (a.seq || 0) + 1; });
+      save(); render();
+    }
     else if (t.id === 'fc') { S.cfg.faltaConta = t.checked; save(); render(); }
     else if (t.id === 'pm') { S.cfg.pm = t.value; save(); }
   });
+
+  /* ========== Início ========== */
   $('ld').value = today();
   render();
   setInterval(tick, 15000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 })();

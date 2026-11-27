@@ -10,10 +10,17 @@
 <main>
 <h1>🛹 Agenda de Aulas de Skate</h1>
 <div id="err" role="alert"></div>
+<div id="aviso" class="aviso" role="status" hidden></div>
 
 <div class="card pend" id="pendCard" hidden>
   <h2>⏰ Aguardando sua aprovação</h2>
   <div id="pend"></div>
+</div>
+
+<div class="card" id="regCard" hidden>
+  <h2>📝 Registrar presença</h2>
+  <p class="note">Aulas que já aconteceram e ainda não têm resultado. Toque numa opção para registrar.</p>
+  <div id="reg"></div>
 </div>
 
 <div class="card">
@@ -57,7 +64,7 @@
 
 <div class="card">
   <h2>💰 Pagamentos</h2>
-  <p class="note">A cada 4 aulas fecha um pacote e o pagamento vence na data da 4ª aula. Toque em ✎ para mudar a data. Quando vencer, o aviso aparece no topo para você aprovar a cobrança.</p>
+  <p class="note">A cada 4 aulas fecha um pacote e o pagamento vence na data da 4ª aula. Toque em ✎ para mudar a data. Quando vencer, o aviso aparece no topo para você aprovar a cobrança. Ao receber, toque em 💰 Pago e confirme a forma e a data do pagamento.</p>
   <label class="chk"><input type="checkbox" id="fc"> Faltas (❌) contam no pacote de 4 (☔ chuva e 📅 data alterada não contam)</label>
   <div id="pags"></div>
   <label for="pm">Mensagem de cobrança ({nome}, {datas}, {data})</label>
@@ -65,10 +72,11 @@
 </div>
 
 <div class="card">
-  <h2>Próximas aulas</h2>
+  <h2>Aulas</h2>
   <label for="fa">Filtrar por aluno</label>
   <select id="fa"></select>
-  <p class="note">Marque o resultado de cada aula: ✅ realizada · ☔ chuva · 📅 mudou a data · ❌ não foi. Em ☔ e 📅 abre a edição para escolher a nova data.</p>
+  <div id="resumo"></div>
+  <p class="note">O resumo mostra, por aluno: ✅ realizadas · ❌ faltas · ☔ chuva · 📅 data alterada · 🗓 aulas a vir. Em cada aula marque o resultado; em ☔ Chuva e 📅 Remarcou abre a edição para escolher a nova data. Tocar de novo no botão marcado desfaz.</p>
   <div id="aulas"></div>
   <label class="chk"><input type="checkbox" id="hist"> Mostrar aulas passadas já marcadas</label>
   <label for="antes">Alarme extra antes da aula (no calendário)</label>
@@ -84,7 +92,7 @@
 </div>
 
 <button class="g" data-act="notif" id="notif" hidden>🔔 Ativar avisos do navegador</button>
-<p class="note">Os lembretes aparecem para aprovação enquanto esta página estiver aberta. Ao aprovar, o WhatsApp abre com a mensagem pronta e você toca em enviar. Os dados ficam salvos neste navegador.</p>
+<p class="note">Os lembretes aparecem como aviso no topo e para aprovação enquanto esta página estiver aberta. Ao aprovar, o WhatsApp abre com a mensagem pronta e você toca em enviar. Os dados ficam salvos neste navegador.</p>
 </main>
 <script src="app.js"></script>
 </body>
