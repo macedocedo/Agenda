@@ -78,3 +78,44 @@ label.chip{position:relative;display:block;margin:0;padding:0;font-size:inherit;
 .grp-b{padding:2px 12px 10px}
 .grp-bar{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
 .grp-bar button{margin:0}
+
+
+/* Seções recolhíveis */
+.section-toggle{width:100%}
+.section-toggle>summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:44px;
+  cursor:pointer;
+  list-style:none;
+  user-select:none;
+}
+.section-toggle>summary::-webkit-details-marker{display:none}
+.section-toggle>summary::after{
+  content:"+";
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 30px;
+  width:30px;
+  height:30px;
+  border:1px solid var(--bd);
+  border-radius:50%;
+  color:var(--ac);
+  font-size:20px;
+  line-height:1;
+  font-weight:500;
+}
+.section-toggle[open]>summary::after{content:"−"}
+.section-title{font-size:16px;font-weight:700;color:var(--tx)}
+.section-hint{margin-left:auto;color:var(--mu);font-size:12px;text-align:right}
+.section-body{padding-top:10px}
+.section-toggle:not([open]) .section-body{display:none}
+.section-toggle>summary:focus-visible{outline:2px solid var(--ac);outline-offset:4px;border-radius:6px}
+@media(max-width:480px){
+  .section-toggle>summary{flex-wrap:wrap;justify-content:flex-start}
+  .section-hint{order:3;width:calc(100% - 42px);margin-left:0;text-align:left}
+  .section-toggle>summary::after{margin-left:auto}
+}
