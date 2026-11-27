@@ -27,7 +27,7 @@
   }
 
   const S = carregar();
-  const ui = { armed: null, editing: null, editPag: null, payConfirm: null, lastReg: null, scrolledFor: null, filtro: '', hist: false, lastSig: '' };
+  const ui = { armed: null, editing: null, editPag: null, payConfirm: null, open: new Set(S.cfg.abertos || []), lastReg: null, scrolledFor: null, filtro: '', hist: false, lastSig: '' };
   const notified = new Set();
 
   /* ========== Utilidades ========== */
@@ -467,42 +467,53 @@
     $('reg').innerHTML = undo + itens + mais;
   }
 
-  function renderResumo() {
-    const hoje = today();
-    $('resumo').innerHTML = S.alunos.filter((al) => !ui.filtro || al.id === ui.filtro).map((al) => {
-      const c = { ok: 0, faltou: 0, chuva: 0, mudou: 0 };
-      let vir = 0;
-      S.aulas.forEach((a) => {
-        if (a.aluno !== al.id) return;
-        if (a.res) c[a.res]++; else if (a.data >= hoje) vir++;
-      });
-      return `<div class="resumo"><b>${esc(al.nome)}</b>
-        <span title="Realizadas">✅ ${c.ok}</span><span title="Faltas">❌ ${c.faltou}</span>
-        <span title="Chuva">☔ ${c.chuva}</span><span title="Data alterada">📅 ${c.mudou}</span>
-        <span title="Aulas a vir">🗓 ${vir} a vir</span></div>`;
-    }).join('');
+  /* ---- Grupos recolhíveis (um por aluno) ---- */
+  const salvarAbertos = () => { S.cfg.abertos = [...ui.open]; save(); };
+
+  function grupo(k, titulo, resumo, corpo, forcar) {
+    const op = forcar || ui.open.has(k);
+    return `<div class="grp${op ? ' open' : ''}"><button class="grp-h" data-act="tog" data-id="${k}" aria-expanded="${op}">
+      <span class="seta" aria-hidden="true">${op ? '▾' : '▸'}</span><span class="grp-t"><b>${esc(titulo)}</b>${resumo}</span></button>
+      ${op ? `<div class="grp-b">${corpo}</div>` : ''}</div>`;
+  }
+
+  const barraTodos = (tipo, n) => (n > 1
+    ? `<div class="grp-bar"><button class="g x" data-act="todos" data-id="${tipo}" data-v="1">Expandir todos</button>
+       <button class="g x" data-act="todos" data-id="${tipo}" data-v="0">Recolher todos</button></div>` : '');
+
+  function itemAula(a, pm) {
+    const mk = a.status === 'agendada' && !a.res && novas(a) ? `<span class="tag m">${a.exp === undefined ? 'novo' : 'alterado'}</span>` : '';
+    const rem = a.rem ? `${a.rem.motivo === 'chuva' ? '☔' : '📅'} remarcada de ${fd(a.rem.de)}` : '';
+    const info = [a.local ? esc(a.local) : '', `lembrete ${a.lembrete}`, pacTxt(pm, a), rem].filter(Boolean).join(' · ');
+    const rb = Object.keys(ICON).map((v) =>
+      `<button class="g${a.res === v ? ' on' : ''}" data-act="res" data-id="${a.id}" data-v="${v}" aria-label="${LABEL[v]}" aria-pressed="${a.res === v}" title="${LABEL[v]}">${ICON[v]} ${SHORT[v]}</button>`).join('');
+    return `<div class="it aula"><div class="hora">${a.hora}</div>
+      <div class="tx">${badge(a)} ${mk}<small>${info}</small><div class="res">${rb}</div></div>
+      <div class="btns"><button class="g x" data-act="edit" data-id="${a.id}" aria-label="Editar aula">✎</button>
+      <button class="g x" data-act="delL" data-id="${a.id}" aria-label="Excluir aula">${rotulo(`delL:${a.id}`, '✕', 'Excluir?')}</button></div></div>`;
   }
 
   function renderAulas() {
-    const d = today(), pm = pacoteMap();
-    const l = S.aulas
-      .filter((a) => (!ui.filtro || a.aluno === ui.filtro) && (ui.hist || a.data >= d || !a.res || a.res === 'chuva' || a.res === 'mudou'))
-      .sort(cmpAula);
-    let dia = '';
-    $('aulas').innerHTML = l.map((a) => {
-      const cab = a.data !== dia ? `<div class="dia${a.data === d ? ' hoje' : ''}">${diaTxt(a.data)}</div>` : '';
-      dia = a.data;
-      if (ui.editing === a.id) return cab + formEdit(a);
-      const mk = a.status === 'agendada' && !a.res && novas(a) ? `<span class="tag m">${a.exp === undefined ? 'novo' : 'alterado'}</span>` : '';
-      const rem = a.rem ? `${a.rem.motivo === 'chuva' ? '☔' : '📅'} remarcada de ${fd(a.rem.de)}` : '';
-      const info = [a.local ? esc(a.local) : '', `lembrete ${a.lembrete}`, pacTxt(pm, a), rem].filter(Boolean).join(' · ');
-      const rb = Object.keys(ICON).map((v) =>
-        `<button class="g${a.res === v ? ' on' : ''}" data-act="res" data-id="${a.id}" data-v="${v}" aria-label="${LABEL[v]}" aria-pressed="${a.res === v}" title="${LABEL[v]}">${ICON[v]} ${SHORT[v]}</button>`).join('');
-      return `${cab}<div class="it aula"><div class="hora">${a.hora}</div>
-        <div class="tx"><b>${esc(nome(a))}</b> ${badge(a)} ${mk}<small>${info}</small><div class="res">${rb}</div></div>
-        <div class="btns"><button class="g x" data-act="edit" data-id="${a.id}" aria-label="Editar aula">✎</button>
-        <button class="g x" data-act="delL" data-id="${a.id}" aria-label="Excluir aula">${rotulo(`delL:${a.id}`, '✕', 'Excluir?')}</button></div></div>`;
-    }).join('') || '<div class="vazio">Nenhuma aula para mostrar.</div>';
+    const d = today(), pm = pacoteMap(), pr = pendReg();
+    const grupos = S.alunos.filter((al) => !ui.filtro || al.id === ui.filtro).map((al) => {
+      const todas = S.aulas.filter((a) => a.aluno === al.id);
+      const vis = todas.filter((a) => ui.hist || a.data >= d || !a.res || a.res === 'chuva' || a.res === 'mudou').sort(cmpAula);
+      const c = { ok: 0, faltou: 0, chuva: 0, mudou: 0 };
+      let vir = 0;
+      todas.forEach((a) => { if (a.res) c[a.res]++; else if (a.data >= d) vir++; });
+      const sem = pr.filter((a) => a.aluno === al.id).length;
+      const resumo = `<span class="resumo"><span title="Realizadas">✅ ${c.ok}</span><span title="Faltas">❌ ${c.faltou}</span>
+        <span title="Chuva">☔ ${c.chuva}</span><span title="Data alterada">📅 ${c.mudou}</span><span title="Aulas a vir">🗓 ${vir} a vir</span>
+        ${sem ? `<span class="tag m">${sem} sem registro</span>` : ''}</span>`;
+      let dia = '';
+      const corpo = vis.map((a) => {
+        const cab = a.data !== dia ? `<div class="dia${a.data === d ? ' hoje' : ''}">${diaTxt(a.data)}</div>` : '';
+        dia = a.data;
+        return cab + (ui.editing === a.id ? formEdit(a) : itemAula(a, pm));
+      }).join('') || '<div class="vazio">Nenhuma aula para mostrar.</div>';
+      return grupo(`a:${al.id}`, al.nome, resumo, corpo, todas.some((a) => a.id === ui.editing));
+    });
+    $('aulas').innerHTML = grupos.length ? barraTodos('a', grupos.length) + grupos.join('') : '<div class="vazio">Nenhum aluno ainda.</div>';
   }
 
   function estadoPag(c, hoje) {
@@ -514,28 +525,44 @@
     return c.data <= hoje ? ['⏰ vencido', 'm'] : ['pendente', ''];
   }
 
+  function itemPag(c, hoje, formNoAviso) {
+    if (ui.editPag === c.key) return formPag(c);
+    if (ui.payConfirm === c.key && !formNoAviso) return formPagar(c);
+    const s = c.st, [txt, cls] = estadoPag(c, hoje);
+    const quando = s.pago
+      ? `Pago em ${fd(s.pagoEm || c.data)}${s.forma ? ` via ${esc(s.forma)}` : ''}`
+      : c.comp ? `Pagamento em ${fd(c.data)}` : 'Pagamento definido na 4ª aula';
+    const acoes = !c.comp ? '' :
+      `<div class="btns"><button class="g x" data-act="editP" data-id="${c.key}" aria-label="Editar data do pagamento">✎</button>` +
+      (s.pago ? '' : `<a class="btn x" data-act="cobrar" data-id="${c.key}" href="${plink(c)}" target="_blank" rel="noopener" aria-label="Cobrar no WhatsApp">💬</a>`) +
+      (s.pago
+        ? `<button class="g x" data-act="desfazer" data-id="${c.key}">${rotulo(`desfazer:${c.key}`, 'Desfazer')}</button>`
+        : `<button class="g x" data-act="pagar" data-id="${c.key}">💰 Pago</button>`) + '</div>';
+    return `<div class="it"><div class="tx"><b>Pacote ${c.n}</b> <span class="tag ${cls}">${txt}</span>
+      <small>${quando} · aulas: ${aulasTxt(c)}</small></div>${acoes}</div>`;
+  }
+
   function renderPags() {
     const hoje = today();
-    const cs = ciclos()
-      .filter((c) => !ui.filtro || c.al.id === ui.filtro)
-      .sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+    const todos = ciclos().filter((c) => !ui.filtro || c.al.id === ui.filtro);
     const formNoAviso = pagDue().some((c) => c.key === ui.payConfirm);
-    $('pags').innerHTML = cs.map((c) => {
-      if (ui.editPag === c.key) return formPag(c);
-      if (ui.payConfirm === c.key && !formNoAviso) return formPagar(c);
-      const s = c.st, [txt, cls] = estadoPag(c, hoje);
-      const quando = s.pago
-        ? `Pago em ${fd(s.pagoEm || c.data)}${s.forma ? ` via ${esc(s.forma)}` : ''}`
-        : c.comp ? `Pagamento em ${fd(c.data)}` : 'Pagamento definido na 4ª aula';
-      const acoes = !c.comp ? '' :
-        `<div class="btns"><button class="g x" data-act="editP" data-id="${c.key}" aria-label="Editar data do pagamento">✎</button>` +
-        (s.pago ? '' : `<a class="btn x" data-act="cobrar" data-id="${c.key}" href="${plink(c)}" target="_blank" rel="noopener" aria-label="Cobrar no WhatsApp">💬</a>`) +
-        (s.pago
-          ? `<button class="g x" data-act="desfazer" data-id="${c.key}">${rotulo(`desfazer:${c.key}`, 'Desfazer')}</button>`
-          : `<button class="g x" data-act="pagar" data-id="${c.key}">💰 Pago</button>`) + '</div>';
-      return `<div class="it"><div class="tx"><b>${esc(c.al.nome)}</b> · Pacote ${c.n} <span class="tag ${cls}">${txt}</span>
-        <small>${quando} · aulas: ${aulasTxt(c)}</small></div>${acoes}</div>`;
-    }).join('') || '<div class="vazio">Os pacotes aparecem quando houver aulas marcadas.</div>';
+    const grupos = S.alunos.map((al) => {
+      const cs = todos.filter((c) => c.al.id === al.id).sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+      if (!cs.length) return '';
+      let pagos = 0, venc = 0, receber = 0;
+      cs.forEach((c) => {
+        if (!c.comp || c.st.skip) return;
+        if (c.st.pago) pagos++;
+        else if (!c.st.cobrado && c.data <= hoje) venc++;
+        else receber++;
+      });
+      const resumo = `<span class="resumo"><span>✅ ${pagos} ${pagos === 1 ? 'pago' : 'pagos'}</span><span>🗓 ${receber} a receber</span>
+        ${venc ? `<span class="tag m">⏰ ${venc} ${venc === 1 ? 'vencido' : 'vencidos'}</span>` : ''}</span>`;
+      const forcar = cs.some((c) => c.key === ui.editPag || (c.key === ui.payConfirm && !formNoAviso));
+      return grupo(`p:${al.id}`, al.nome, resumo, cs.map((c) => itemPag(c, hoje, formNoAviso)).join(''), forcar);
+    }).filter(Boolean);
+    $('pags').innerHTML = grupos.length ? barraTodos('p', grupos.length) + grupos.join('')
+      : '<div class="vazio">Os pacotes aparecem quando houver aulas marcadas.</div>';
   }
 
   const sig = () => `${today()}|${due().map((a) => a.id)}|${pagDue().map((c) => c.key)}|${pendReg().map((a) => a.id)}`;
@@ -557,7 +584,6 @@
     if (document.activeElement !== $('pm')) $('pm').value = S.cfg.pm;
 
     renderReg();
-    renderResumo();
     renderAulas();
     renderPags();
 
@@ -597,6 +623,11 @@
     cancE: () => { ui.editing = null; render(); },
     saveE: saveEdit,
     res: setRes,
+    tog: (k) => { if (ui.open.has(k)) ui.open.delete(k); else ui.open.add(k); salvarAbertos(); render(); },
+    todos: (tipo, v) => {
+      S.alunos.forEach((al) => ui.open[v === '1' ? 'add' : 'delete'](`${tipo}:${al.id}`));
+      salvarAbertos(); render();
+    },
     reg: (id, v) => { ui.lastReg = { id, v }; setRes(id, v); },
     regUndo: () => {
       const l = ui.lastReg, a = l && aulaById(l.id);
@@ -636,7 +667,11 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (!t) return;
-    if (t.id === 'fa') { ui.filtro = t.value; render(); }
+    if (t.id === 'fa') {
+      ui.filtro = t.value;
+      if (t.value) { ui.open.add(`a:${t.value}`); ui.open.add(`p:${t.value}`); salvarAbertos(); }
+      render();
+    }
     else if (t.id === 'hist') { ui.hist = t.checked; render(); }
     else if (t.id === 'antes') {
       S.cfg.antes = +t.value;

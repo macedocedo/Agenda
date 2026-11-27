@@ -68,5 +68,13 @@ label.chip{position:relative;display:block;margin:0;padding:0;font-size:inherit;
 .reg button.g{color:var(--tx)}
 .desfaz{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:6px;border-radius:8px;background:var(--bg);border:1px solid var(--ok);font-size:14px}
 .desfaz button{margin:0;flex-shrink:0}
-.resumo{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--bg);font-size:14px}
-.resumo b{margin-right:4px}
+.grp{border:1px solid var(--bd);border-radius:10px;margin-top:8px;overflow:hidden}
+.grp-h{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;margin:0;padding:10px 12px;min-height:52px;background:transparent;color:var(--tx);border:0;border-radius:0;font-weight:400;text-align:left}
+.grp.open>.grp-h{background:var(--bg);border-bottom:1px solid var(--bd)}
+.seta{flex-shrink:0;width:14px;color:var(--ac);font-size:16px}
+.grp-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.grp-t b{font-size:16px}
+.resumo{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:13px;color:var(--mu)}
+.grp-b{padding:2px 12px 10px}
+.grp-bar{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+.grp-bar button{margin:0}
