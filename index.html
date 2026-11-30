@@ -70,7 +70,7 @@
   <input type="date" id="lf">
   <p class="note">Sem nenhum dia marcado, cria só a aula da data escolhida. A repetição começa na data da aula e vai no máximo até 1 ano.</p>
   <label for="lm">Mensagem ({nome}, {hora}, {local}, {data})</label>
-  <textarea id="lm" rows="3">Oi {nome}! Lembrando da sua aula de skate hoje às {hora}, em {local}. Até lá! 🛹</textarea>
+  <textarea id="lm" rows="3">Oi, tudo bem? {nome}! Lembrando da sua aula de skate hoje às {hora}, {local}. Até lá! 🛹</textarea>
   <button data-act="addL">Marcar aula(s)</button>
     </div>
   </details>
@@ -83,10 +83,9 @@
       <span class="section-hint">Pacotes, cobranças e recebimentos</span>
     </summary>
     <div class="section-body">
-  <p class="note">A cada 4 aulas fecha um pacote e o pagamento vence na data da 4ª aula. Toque em ✎ para mudar a data. Quando vencer, o aviso aparece no topo para você aprovar a cobrança. Ao receber, toque em 💰 Pago e confirme a forma e a data do pagamento.</p>
+  <p class="note">Cada aula só entra no pacote depois de marcada como realizada (✅). A cada 4 aulas contadas fecha um pacote e o pagamento vence na data da 4ª aula. Toque em ✎ para mudar a data. Quando vencer, o aviso aparece no topo para você aprovar a cobrança. Ao receber, toque em 💰 Pago e confirme a forma e a data do pagamento.</p>
   <label class="chk"><input type="checkbox" id="fc"> Faltas (❌) contam no pacote de 4 (☔ chuva e 📅 data alterada não contam)</label>
-  <div id="pags"></div>
-  <label for="pm">Mensagem de cobrança ({nome}, {datas}, {data})</label>
+
   <textarea id="pm" rows="3"></textarea>
     </div>
   </details>

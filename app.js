@@ -228,7 +228,7 @@
     const out = [];
     S.alunos.forEach((al) => {
       const arr = S.aulas
-        .filter((a) => a.aluno === al.id && (!a.res || a.res === 'ok' || (a.res === 'faltou' && S.cfg.faltaConta)))
+        .filter((a) => a.aluno === al.id && (a.res === 'ok' || (a.res === 'faltou' && S.cfg.faltaConta)))
         .sort(cmpAula);
       for (let k = 0; k * PACOTE < arr.length; k++) {
         const it = arr.slice(k * PACOTE, (k + 1) * PACOTE), key = `${al.id}_${k}`, st = S.pag[key] || {};
