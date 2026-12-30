@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173d32">
+  <title>Agenda Skate</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-icon">🛹</span><div><strong>Agenda Skate</strong><small>Gestão de aulas</small></div></div>
+    <nav>
+      <button class="nav-link active" data-view="dashboard">▦ <span>Dashboard</span></button>
+      <button class="nav-link" data-view="agenda">▣ <span>Agenda</span></button>
+      <button class="nav-link" data-view="students">♙ <span>Alunos</span></button>
+      <button class="nav-link" data-view="lessons">✓ <span>Controle de aulas</span></button>
+    </nav>
+    <div class="sidebar-note">Organize suas aulas, acompanhe a evolução dos alunos e mantenha tudo em um só lugar.</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><p class="eyebrow">ESCOLA DE SKATE</p><h1 id="page-title">Dashboard</h1></div>
+      <button class="primary" id="quick-add">＋ Nova aula</button>
+    </header>
+
+    <section class="view active" id="view-dashboard">
+      <div class="stats">
+        <article class="stat"><span>Alunos ativos</span><strong id="stat-students">0</strong><small>Cadastros ativos</small></article>
+        <article class="stat"><span>Aulas agendadas</span><strong id="stat-scheduled">0</strong><small>Próximas aulas</small></article>
+        <article class="stat"><span>Aulas realizadas</span><strong id="stat-done">0</strong><small>Total contabilizado</small></article>
+        <article class="stat"><span>Reagendamentos</span><strong id="stat-moved">0</strong><small>Aulas alteradas</small></article>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Próximas aulas</h2><p>Confira os próximos compromissos.</p></div><button class="text-button" data-go="agenda">Ver agenda →</button></div>
+        <div id="dashboard-upcoming" class="table-wrap"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Resumo por aluno</h2><p>Aulas realizadas e aulas agendadas por estudante.</p></div><button class="text-button" data-go="students">Ver alunos →</button></div>
+        <div id="dashboard-students" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-agenda">
+      <div class="toolbar">
+        <div class="month-control"><button class="icon-btn" id="prev-month">‹</button><h2 id="month-label"></h2><button class="icon-btn" id="next-month">›</button></div>
+        <button class="primary" id="agenda-add">＋ Agendar aula</button>
+      </div>
+      <div class="calendar panel" id="calendar"></div>
+      <div class="panel"><div class="panel-head"><div><h2>Lista de aulas</h2><p>Edite o status ou altere a data de qualquer agendamento.</p></div></div><div id="agenda-list" class="table-wrap"></div></div>
+    </section>
+
+    <section class="view" id="view-students">
+      <div class="toolbar"><p class="muted">Cadastre alunos e acompanhe o histórico individual.</p><button class="primary" id="add-student">＋ Novo aluno</button></div>
+      <div class="panel"><div id="students-list" class="table-wrap"></div></div>
+    </section>
+
+    <section class="view" id="view-lessons">
+      <div class="toolbar"><p class="muted">Marque cada aula como realizada, não realizada ou reagendada.</p><select id="status-filter"><option value="all">Todos os status</option><option value="Agendada">Agendada</option><option value="Realizada">Realizada</option><option value="Não realizada">Não realizada</option><option value="Reagendada">Reagendada</option></select></div>
+      <div class="panel"><div id="lessons-list" class="table-wrap"></div></div>
+    </section>
+  </main>
+
+  <dialog id="student-dialog">
+    <form id="student-form" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">CADASTRO</p><h2 id="student-dialog-title">Novo aluno</h2></div><button type="button" class="close" data-close="student-dialog">×</button></div>
+      <input type="hidden" id="student-id">
+      <label>Nome completo<input id="student-name" required placeholder="Nome do aluno"></label>
+      <div class="form-grid"><label>WhatsApp<input id="student-phone" placeholder="5511999999999" inputmode="tel"></label><label>Idade<input id="student-age" type="number" min="1" placeholder="Ex.: 12"></label></div>
+      <label>Responsável (se necessário)<input id="student-guardian" placeholder="Nome do responsável"></label>
+      <label>Observações<textarea id="student-notes" rows="3" placeholder="Nível, objetivos, observações..."></textarea></label>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="student-dialog">Cancelar</button><button class="primary" type="submit">Salvar aluno</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="lesson-dialog">
+    <form id="lesson-form" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">AGENDAMENTO</p><h2 id="lesson-dialog-title">Nova aula</h2></div><button type="button" class="close" data-close="lesson-dialog">×</button></div>
+      <input type="hidden" id="lesson-id">
+      <label>Aluno<select id="lesson-student" required></select></label>
+      <div class="form-grid"><label>Data<input id="lesson-date" type="date" required></label><label>Horário<input id="lesson-time" type="time" required></label></div>
+      <div class="form-grid"><label>Duração<select id="lesson-duration"><option>60</option><option>90</option><option>120</option></select></label><label>Status<select id="lesson-status"><option>Agendada</option><option>Realizada</option><option>Não realizada</option><option>Reagendada</option></select></label></div>
+      <label>Local da aula<input id="lesson-location" required placeholder="Ex.: Pista pública do Taquaral"></label>
+      <label>Observações<textarea id="lesson-notes" rows="2" placeholder="Informações adicionais"></textarea></label>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="lesson-dialog">Cancelar</button><button class="primary" type="submit">Salvar aula</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
