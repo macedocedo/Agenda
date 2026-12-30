@@ -1,13 +1,5 @@
 # Agenda Skate
-
-Primeira versão funcional de um painel administrativo para aulas de skate.
-
-## Como executar
-1. Extraia o arquivo ZIP.
-2. Abra `index.html` no navegador (Chrome, Edge ou Firefox).
-3. Cadastre os alunos e depois crie os agendamentos.
-
-Não precisa instalar dependências nem configurar servidor.
+Link: https://macedocedo.github.io/Agenda/
 
 ## O que já funciona
 - Dashboard com indicadores.
