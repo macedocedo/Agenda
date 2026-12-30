@@ -45,7 +45,7 @@
     <section class="view" id="view-agenda">
       <div class="toolbar">
         <div class="month-control"><button class="icon-btn" id="prev-month">‹</button><h2 id="month-label"></h2><button class="icon-btn" id="next-month">›</button></div>
-        <button class="primary" id="agenda-add">＋ Agendar aula</button>
+        <div class="toolbar-actions"><button class="secondary" id="bulk-add">＋ Várias aulas</button><button class="primary" id="agenda-add">＋ Nova aula</button></div>
       </div>
       <div class="calendar panel" id="calendar"></div>
       <div class="panel"><div class="panel-head"><div><h2>Lista de aulas</h2><p>Edite o status ou altere a data de qualquer agendamento.</p></div></div><div id="agenda-list" class="table-wrap"></div></div>
@@ -84,6 +84,18 @@
       <label>Local da aula<input id="lesson-location" required placeholder="Ex.: Pista pública do Taquaral"></label>
       <label>Observações<textarea id="lesson-notes" rows="2" placeholder="Informações adicionais"></textarea></label>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="lesson-dialog">Cancelar</button><button class="primary" type="submit">Salvar aula</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="bulk-dialog">
+    <form id="bulk-form" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">AGENDAMENTO EM LOTE</p><h2>Agendar várias aulas</h2></div><button type="button" class="close" data-close="bulk-dialog">×</button></div>
+      <label>Aluno<select id="bulk-student" required></select></label>
+      <label>Local padrão<input id="bulk-location" required placeholder="Ex.: Pista pública do Taquaral"></label>
+      <div class="bulk-intro"><strong>Datas e horários</strong><span>Adicione quantos horários precisar. Cada linha cria uma aula independente.</span></div>
+      <div id="bulk-slots"></div>
+      <div class="bulk-controls"><button type="button" class="secondary" id="add-slot">＋ Adicionar outro horário</button></div>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="bulk-dialog">Cancelar</button><button class="primary" type="submit">Salvar todas as aulas</button></div>
     </form>
   </dialog>
   <div id="toast" role="status"></div>

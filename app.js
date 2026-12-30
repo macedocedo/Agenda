@@ -48,6 +48,38 @@ function renderCalendar(){
  $$('.day').forEach(el=>el.onclick=()=>{openLesson();$('#lesson-date').value=el.dataset.day});
  const all=db.lessons.slice().sort((a,b)=>sortLessons(b,a));$('#agenda-list').innerHTML=table(['Aluno / local','Data e horário','Status','Ações'],all.map(lessonRow));bindLessonActions();
 }
+
+function addBulkSlot(date='',time='09:00'){
+ const row=document.createElement('div');row.className='bulk-slot';
+ row.innerHTML=`<label>Data<input type="date" class="bulk-date" required value="${date||todayISO()}"></label><label>Horário<input type="time" class="bulk-time" required value="${time}"></label><button type="button" class="remove-slot" title="Remover horário">×</button>`;
+ row.querySelector('.remove-slot').onclick=()=>{if($('#bulk-slots').children.length>1)row.remove();else toast('Mantenha pelo menos um horário.')};
+ $('#bulk-slots').appendChild(row);
+}
+function openBulk(){
+ if(!db.students.length){toast('Cadastre um aluno antes de agendar.');return}
+ fillStudentOptions();$('#bulk-student').value='';$('#bulk-location').value='';$('#bulk-slots').innerHTML='';
+ addBulkSlot(todayISO(),'09:00');addBulkSlot(todayISO(),'10:30');
+ $('#bulk-dialog').showModal();
+}
+$('#bulk-add').onclick=openBulk;
+$('#add-slot').onclick=()=>addBulkSlot(todayISO(),'09:00');
+$('#bulk-form').onsubmit=e=>{
+ e.preventDefault();
+ const studentId=$('#bulk-student').value,location=$('#bulk-location').value.trim();
+ const slots=[...$('#bulk-slots').querySelectorAll('.bulk-slot')];
+ if(!studentId||!location||!slots.length){toast('Preencha aluno, local e pelo menos um horário.');return}
+ const newLessons=slots.map(row=>({
+  id:uid(),studentId,date:row.querySelector('.bulk-date').value,
+  time:row.querySelector('.bulk-time').value,duration:'60',
+  status:'Agendada',location,notes:'',createdAt:new Date().toISOString()
+ }));
+ // Evita duplicidade exata do mesmo aluno, data e horário
+ const duplicates=newLessons.filter(n=>db.lessons.some(l=>l.studentId===n.studentId&&l.date===n.date&&l.time===n.time));
+ if(duplicates.length){toast('Há horário duplicado para este aluno. Revise as linhas.');return}
+ db.lessons.push(...newLessons);$('#bulk-dialog').close();save();
+ toast(`${newLessons.length} aula(s) agendada(s) com sucesso!`);
+};
+
 function render(){renderDashboard();renderStudents();renderLessons();renderCalendar()}
 function fillStudentOptions(selected=''){const sel=$('#lesson-student');sel.innerHTML='<option value="">Selecione um aluno</option>'+db.students.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');sel.value=selected}
 function openStudent(id=''){const s=student(id);$('#student-form').reset();$('#student-id').value=s?.id||'';$('#student-dialog-title').textContent=s?'Editar aluno':'Novo aluno';if(s){$('#student-name').value=s.name;$('#student-phone').value=s.phone||'';$('#student-age').value=s.age||'';$('#student-guardian').value=s.guardian||'';$('#student-notes').value=s.notes||''}$('#student-dialog').showModal()}
